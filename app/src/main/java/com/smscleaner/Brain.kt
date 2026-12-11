@@ -16,7 +16,7 @@ import java.io.File
 object Brain {
     const val INBOX_LIMIT = 5000 // shortcut: only the newest 5000 received texts are learned from; raise for bigger inboxes
 
-    /** Every unlearned received text with its junk probability, most junk-like first. */
+    /** Every unlearned received text with its junk probability, most junk-like first; [flagged] = pre-ticked (90%+). */
     class Scan(val scored: List<Pair<Sms, Double>>, val flagged: Set<Long>, val docs: Map<String, Int>) {
         val bucket = flagged.size
         val trained = docs.values.all { it > 0 }
@@ -55,9 +55,8 @@ object Brain {
         return use(ctx) { l ->
             val flagged = HashSet<Long>()
             val scored = sync(ctx, l).filter { it.id !in l.model.seen }.map {
-                val toks = features(it.sender, it.body)
-                val p = l.model.pJunk(toks)
-                if (l.model.flags(toks, p)) flagged += it.id
+                val p = l.model.pJunk(features(it.sender, it.body))
+                if (preselected(p)) flagged += it.id
                 it to p
             }.sortedByDescending { it.second }
             Scan(scored, flagged, HashMap(l.model.docs))

@@ -85,4 +85,24 @@ class LearningTest {
         l.sync(listOf(Sms(10, "a", "x")), now = 1, capped = true) // id 5 fell outside the read window
         assertEquals(0, l.model.docs["junk"])
     }
+
+    @Test fun sortsTextsIntoConfidenceGroups() {
+        assertEquals(listOf("99%+", "90%+", "75%+", "50%+", "Under 50%"), (0..CONFIDENCE_TIERS.size).map { tierLabel(it) })
+        assertEquals(0, confidenceTier(1.0))
+        assertEquals(0, confidenceTier(0.99))
+        assertEquals(1, confidenceTier(0.989))
+        assertEquals(1, confidenceTier(0.90))
+        assertEquals(2, confidenceTier(0.899))
+        assertEquals(3, confidenceTier(0.5))
+        assertEquals(4, confidenceTier(0.49))
+        assertEquals(4, confidenceTier(0.0)) // untrained model scores everything 0
+    }
+
+    @Test fun preselectsOnlyTheNinetyPlusGroups() {
+        assertTrue(preselected(0.995)); assertTrue(preselected(0.90))
+        assertFalse(preselected(0.899)); assertFalse(preselected(0.0))
+        // every pre-ticked text sits in a 90%+ group, and every 90%+ group is pre-ticked
+        for (p in listOf(0.0, 0.3, 0.5, 0.75, 0.8999, 0.9, 0.95, 0.99, 1.0))
+            assertEquals(confidenceTier(p) <= 1, preselected(p))
+    }
 }
