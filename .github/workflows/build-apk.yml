@@ -23,7 +23,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and build debug APK
-        run: bash ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > signing/sms-cleaner.p12
+            echo "Signed with the app's permanent key." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Signing secrets are not set: this APK uses a throwaway key and won't update in place. See signing/README.md."
+            echo "⚠️ Signed with a throwaway key: add the two signing secrets (signing/README.md)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          bash ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          rm -f signing/sms-cleaner.p12
 
       - name: Upload APK (zip, on the run page)
         uses: actions/upload-artifact@v4

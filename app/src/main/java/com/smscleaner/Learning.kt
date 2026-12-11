@@ -178,3 +178,29 @@ class Learner(val model: Classifier, val snapshot: HashMap<Long, Pair<Long, Set<
         }
     }
 }
+
+/** One file holding everything the app learned, for Export/Import (so it survives an uninstall). */
+object LearningFile {
+    private const val HEADER = "sms-cleaner-learning 1"
+    private const val MODEL = "=== model"
+    private const val SNAPSHOT = "=== snapshot"
+
+    fun pack(model: String, snapshot: String) = "$HEADER\n$MODEL\n$model\n$SNAPSHOT\n$snapshot"
+
+    /** (model, snapshot) text, or null if this isn't an SMS Cleaner learning file. */
+    fun unpack(text: String): Pair<String, String>? {
+        val t = text.replace("\r\n", "\n")
+        if (!t.startsWith("$HEADER\n")) return null
+        val m = t.indexOf("\n$MODEL\n").takeIf { it >= 0 } ?: return null
+        val s = t.indexOf("\n$SNAPSHOT\n", m).takeIf { it >= 0 } ?: return null
+        return t.substring(m + MODEL.length + 2, s) to t.substring(s + SNAPSHOT.length + 2)
+    }
+}
+
+/**
+ * What "Select all" picks: while searching, only what the search found (matching conversations and texts);
+ * otherwise every conversation. Returns (conversation ids, text ids).
+ */
+fun selectAllTargets(searching: Boolean, allConvos: Collection<Long>, matchedConvos: Collection<Long>,
+                     matchedTexts: Collection<Long>): Pair<Set<Long>, Set<Long>> =
+    if (searching) matchedConvos.toSet() to matchedTexts.toSet() else allConvos.toSet() to emptySet()

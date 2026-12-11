@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Telephony
 import android.view.Gravity
@@ -84,8 +85,48 @@ class CleanupActivity : Activity() {
 
         val byTier = scan.scored.groupBy { confidenceTier(it.second) }
         for (tier in 0..CONFIDENCE_TIERS.size) byTier[tier]?.let { addTier(tier, it, scan.trained) }
+        addBackupCard()
         updateCount()
     }
+
+    /** Export/Import: uninstalling erases what the app learned, so let the user keep it in a file of their own. */
+    private fun addBackupCard() {
+        list.addView(card().apply {
+            addView(label("💾  Keep what it learned", 16f, bold = true))
+            addView(label("Uninstalling the app erases what it learned. Export saves it to a file you choose; " +
+                "Import brings it back after a reinstall.", 13f, col(R.color.subtext)).apply { setPadding(0, dp(4), 0, dp(10)) })
+            addView(LinearLayout(this@CleanupActivity).apply {
+                addView(pill("Export", col(R.color.accent), col(R.color.onAccent)) {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "sms-cleaner-learning.txt"), EXPORT)
+                })
+                addView(pill("Import", col(R.color.surface), col(R.color.text)) {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*"), IMPORT)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+            })
+        }, cardLp().apply { topMargin = dp(18) })
+    }
+
+    private fun exportTo(uri: Uri) = Thread {
+        val ok = runCatching {
+            val text = Brain.exportLearning(this)
+            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+        }.isSuccess
+        runOnUiThread { toast(if (ok) "Saved what it learned." else "Couldn't save the file.") }
+    }.start()
+
+    private fun importFrom(uri: Uri) = Thread {
+        val ok = runCatching {
+            val text = contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            Brain.importLearning(this, text)
+        }.getOrDefault(false)
+        if (!ok) return@Thread runOnUiThread { toast("That isn't an SMS Cleaner learning file.") }
+        val s = Brain.scan(this)
+        runOnUiThread { toast("Restored what it learned."); render(s) }
+    }.start()
 
     /** One confidence group ("99%+", "90%+", ...): a heading with a tick box for the whole group, then its senders. */
     private fun addTier(tier: Int, items: List<Pair<Sms, Double>>, trained: Boolean) {
@@ -218,6 +259,9 @@ class CleanupActivity : Activity() {
     @Deprecated("Activity API; fine for this single-screen flow")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == EXPORT) { if (resultCode == RESULT_OK && uri != null) exportTo(uri); return }
+        if (requestCode == IMPORT) { if (resultCode == RESULT_OK && uri != null) importFrom(uri); return }
         if (requestCode != 2) return
         awaitingRole = false
         if (Brain.isDefault(this)) onGo() else toast("Not deleted: SMS Cleaner isn't your messages app.")
@@ -238,6 +282,8 @@ class CleanupActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     companion object {
+        private const val EXPORT = 3
+        private const val IMPORT = 4
         const val MAX_ROWS = 300 // texts drawn per opened group; the rest still follow the group's tick box
     }
 }

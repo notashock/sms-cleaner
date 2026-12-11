@@ -22,6 +22,8 @@ Rebuild: `.\gradlew.bat testDebugUnitTest assembleDebug`
   - Texts already in your inbox on first launch are never counted as keep (your inbox may be full of junk), but deleting them still teaches junk.
 - Tapping **Go ahead** teaches junk from what you deleted, and keep from anything it bucketed that you unticked.
 - The cleanup screen groups texts by how sure it is they're junk: **99%+**, **90%+**, **75%+**, **50%+** and **Under 50%**, then by sender inside each group. The 99%+ and 90%+ groups are ticked every time the app starts and every time it relearns. Ticking only selects; nothing is deleted until you confirm.
+- Uninstalling erases what it learned. **Export** on the cleanup screen saves it to a file you pick; **Import** brings it back. Android's own backup also keeps it.
+- In search, long-press a conversation or a text to start selecting. **Select all** then picks only what the search found (e.g. every OTP). Deleting them teaches junk.
 - It looks at sender, sender brand (e.g. `AMAZON` in `VM-AMAZON-S`), short codes vs phone numbers, links, and words.
 
 Day one it knows nothing: tick spam yourself and tap Go ahead, or just keep deleting spam in your normal messages app and open SMS Cleaner now and then.
