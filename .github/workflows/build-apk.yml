@@ -2,15 +2,16 @@ name: Build debug APK
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write # to publish the APK as a pre-release asset
     steps:
       - uses: actions/checkout@v4
 
@@ -24,9 +25,36 @@ jobs:
       - name: Run unit tests and build debug APK
         run: bash ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK (zip, on the run page)
         uses: actions/upload-artifact@v4
         with:
           name: sms-cleaner-debug-${{ github.event.pull_request.number || github.run_number }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # A plain .apk on a pre-release named pr-<number>: opens straight on a phone, no GitHub sign-in needed.
+      # Link: https://github.com/<owner>/<repo>/releases/download/pr-<number>/sms-cleaner-pr-<number>.apk
+      - name: Publish APK as pre-release pr-${{ github.event.pull_request.number }}
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "sms-cleaner-pr-$PR.apk"
+          gh release delete "pr-$PR" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create "pr-$PR" "sms-cleaner-pr-$PR.apk" --repo "$GITHUB_REPOSITORY" \
+            --prerelease --target "$SHA" --title "PR #$PR debug build" \
+            --notes "Debug APK for PR #$PR at ${SHA:0:7}. Rebuilt on every push to the PR; removed when the PR closes."
+          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/pr-$PR/sms-cleaner-pr-$PR.apk" >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove the PR's pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "pr-${{ github.event.pull_request.number }}" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
