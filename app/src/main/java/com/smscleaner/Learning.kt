@@ -34,6 +34,21 @@ fun groupKey(sender: String): String {
 
 const val JUNK_THRESHOLD = 0.9
 
+/** Confidence groups on the cleanup screen, most sure first: (lowest junk probability, label). */
+val CONFIDENCE_TIERS = listOf(0.99 to "99%+", 0.90 to "90%+", 0.75 to "75%+", 0.50 to "50%+")
+const val UNDER_50_LABEL = "Under 50%"
+
+/** Texts at or above this are ticked every time the cleanup screen loads a fresh scan (app start, after relearning). */
+const val PRESELECT_MIN = JUNK_THRESHOLD
+
+/** Which group a junk probability falls in: an index into [CONFIDENCE_TIERS], or its size for "Under 50%". */
+fun confidenceTier(p: Double): Int = CONFIDENCE_TIERS.indexOfFirst { p >= it.first }.let { if (it < 0) CONFIDENCE_TIERS.size else it }
+
+fun tierLabel(tier: Int): String = CONFIDENCE_TIERS.getOrNull(tier)?.second ?: UNDER_50_LABEL
+
+/** Pre-ticked on the cleanup screen. Only ticks: nothing is deleted until the user confirms. */
+fun preselected(p: Double) = p >= PRESELECT_MIN
+
 /** Naive Bayes: junk vs keep. */
 class Classifier {
     val counts = mapOf("junk" to HashMap<String, Int>(), "keep" to HashMap<String, Int>())
@@ -163,3 +178,29 @@ class Learner(val model: Classifier, val snapshot: HashMap<Long, Pair<Long, Set<
         }
     }
 }
+
+/** One file holding everything the app learned, for Export/Import (so it survives an uninstall). */
+object LearningFile {
+    private const val HEADER = "sms-cleaner-learning 1"
+    private const val MODEL = "=== model"
+    private const val SNAPSHOT = "=== snapshot"
+
+    fun pack(model: String, snapshot: String) = "$HEADER\n$MODEL\n$model\n$SNAPSHOT\n$snapshot"
+
+    /** (model, snapshot) text, or null if this isn't an SMS Cleaner learning file. */
+    fun unpack(text: String): Pair<String, String>? {
+        val t = text.replace("\r\n", "\n")
+        if (!t.startsWith("$HEADER\n")) return null
+        val m = t.indexOf("\n$MODEL\n").takeIf { it >= 0 } ?: return null
+        val s = t.indexOf("\n$SNAPSHOT\n", m).takeIf { it >= 0 } ?: return null
+        return t.substring(m + MODEL.length + 2, s) to t.substring(s + SNAPSHOT.length + 2)
+    }
+}
+
+/**
+ * What "Select all" picks: while searching, only what the search found (matching conversations and texts);
+ * otherwise every conversation. Returns (conversation ids, text ids).
+ */
+fun selectAllTargets(searching: Boolean, allConvos: Collection<Long>, matchedConvos: Collection<Long>,
+                     matchedTexts: Collection<Long>): Pair<Set<Long>, Set<Long>> =
+    if (searching) matchedConvos.toSet() to matchedTexts.toSet() else allConvos.toSet() to emptySet()

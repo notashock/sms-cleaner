@@ -85,4 +85,50 @@ class LearningTest {
         l.sync(listOf(Sms(10, "a", "x")), now = 1, capped = true) // id 5 fell outside the read window
         assertEquals(0, l.model.docs["junk"])
     }
+
+    @Test fun sortsTextsIntoConfidenceGroups() {
+        assertEquals(listOf("99%+", "90%+", "75%+", "50%+", "Under 50%"), (0..CONFIDENCE_TIERS.size).map { tierLabel(it) })
+        assertEquals(0, confidenceTier(1.0))
+        assertEquals(0, confidenceTier(0.99))
+        assertEquals(1, confidenceTier(0.989))
+        assertEquals(1, confidenceTier(0.90))
+        assertEquals(2, confidenceTier(0.899))
+        assertEquals(3, confidenceTier(0.5))
+        assertEquals(4, confidenceTier(0.49))
+        assertEquals(4, confidenceTier(0.0)) // untrained model scores everything 0
+    }
+
+    @Test fun preselectsOnlyTheNinetyPlusGroups() {
+        assertTrue(preselected(0.995)); assertTrue(preselected(0.90))
+        assertFalse(preselected(0.899)); assertFalse(preselected(0.0))
+        // every pre-ticked text sits in a 90%+ group, and every 90%+ group is pre-ticked
+        for (p in listOf(0.0, 0.3, 0.5, 0.75, 0.8999, 0.9, 0.95, 0.99, 1.0))
+            assertEquals(confidenceTier(p) <= 1, preselected(p))
+    }
+
+    @Test fun selectAllWhileSearchingPicksOnlyMatches() {
+        val all = listOf(1L, 2L, 3L, 4L)
+        val (c, t) = selectAllTargets(searching = true, allConvos = all, matchedConvos = listOf(2L), matchedTexts = listOf(10L, 11L))
+        assertEquals(setOf(2L), c)          // never the whole inbox
+        assertEquals(setOf(10L, 11L), t)
+        val (c2, t2) = selectAllTargets(searching = false, allConvos = all, matchedConvos = listOf(2L), matchedTexts = listOf(10L))
+        assertEquals(all.toSet(), c2)
+        assertTrue(t2.isEmpty())
+    }
+
+    @Test fun learningFileRoundTripsAndRejectsOtherFiles() {
+        val m = Classifier()
+        m.learn(1, features("AD-OTP-S", "Your OTP is 1234"), "junk")
+        m.learn(2, features("+911111111111", "see you soon"), "keep")
+        val l = Learner(m, hashMapOf(5L to (9L to setOf("w:hello", "kind:phone"))))
+        val packed = LearningFile.pack(l.model.serialize(), l.serializeSnapshot())
+        val (ms, ss) = LearningFile.unpack(packed)!!
+        val back = Classifier.parse(ms)
+        assertEquals(m.docs, back.docs)
+        assertEquals(m.labels, back.labels)
+        assertEquals(l.snapshot, Learner.parseSnapshot(ss))
+        assertEquals(LearningFile.unpack(packed), LearningFile.unpack(packed.replace("\n", "\r\n"))) // edited on Windows
+        assertEquals(null, LearningFile.unpack("hello"))
+        assertEquals(null, LearningFile.unpack(""))
+    }
 }

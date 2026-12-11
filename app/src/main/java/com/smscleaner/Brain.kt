@@ -16,7 +16,7 @@ import java.io.File
 object Brain {
     const val INBOX_LIMIT = 5000 // shortcut: only the newest 5000 received texts are learned from; raise for bigger inboxes
 
-    /** Every unlearned received text with its junk probability, most junk-like first. */
+    /** Every unlearned received text with its junk probability, most junk-like first; [flagged] = pre-ticked (90%+). */
     class Scan(val scored: List<Pair<Sms, Double>>, val flagged: Set<Long>, val docs: Map<String, Int>) {
         val bucket = flagged.size
         val trained = docs.values.all { it > 0 }
@@ -47,6 +47,24 @@ object Brain {
         return result
     }
 
+    /** Everything learned so far, as one file's text (see [LearningFile]). */
+    fun exportLearning(ctx: Context): String = use(ctx) { LearningFile.pack(it.model.serialize(), it.serializeSnapshot()) }
+
+    /** Replaces what was learned with an exported file. False if the file isn't one. */
+    fun importLearning(ctx: Context, text: String): Boolean {
+        val (m, s) = LearningFile.unpack(text) ?: return false
+        val l = Learner(Classifier.parse(m), Learner.parseSnapshot(s))
+        synchronized(this) {
+            learner = l
+            val dir = ctx.applicationContext.filesDir
+            File(dir, "model.txt").writeText(l.model.serialize())
+            File(dir, "snapshot.txt").writeText(l.serializeSnapshot())
+            scan = null
+            smsChanged = true
+        }
+        return true
+    }
+
     /** Cached scan; recomputed only after texts change or the model learns something. Call off the main thread. */
     fun scan(ctx: Context): Scan {
         watch(ctx)
@@ -55,9 +73,8 @@ object Brain {
         return use(ctx) { l ->
             val flagged = HashSet<Long>()
             val scored = sync(ctx, l).filter { it.id !in l.model.seen }.map {
-                val toks = features(it.sender, it.body)
-                val p = l.model.pJunk(toks)
-                if (l.model.flags(toks, p)) flagged += it.id
+                val p = l.model.pJunk(features(it.sender, it.body))
+                if (preselected(p)) flagged += it.id
                 it to p
             }.sortedByDescending { it.second }
             Scan(scored, flagged, HashMap(l.model.docs))
@@ -97,13 +114,19 @@ object Brain {
         return inbox
     }
 
-    data class Hit(val address: String, val body: String, val date: Long)
+    /** One search match. [received]: an incoming text (deleting it teaches junk). */
+    data class Hit(val id: Long, val threadId: Long, val address: String, val body: String, val date: Long, val received: Boolean) {
+        fun toSms() = Sms(id, address, body)
+    }
+
+    const val SEARCH_LIMIT = 5000
 
     fun search(ctx: Context, q: String): List<Hit> {
         val out = ArrayList<Hit>()
-        ctx.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf("address", "body", "date"),
+        ctx.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf("_id", "thread_id", "address", "body", "date", "type"),
             "body LIKE ? OR address LIKE ?", arrayOf("%$q%", "%$q%"), "date DESC")?.use { c ->
-            while (out.size < 100 && c.moveToNext()) out += Hit(c.getString(0) ?: "?", c.getString(1) ?: "", c.getLong(2))
+            while (out.size < SEARCH_LIMIT && c.moveToNext()) out += Hit(c.getLong(0), c.getLong(1), c.getString(2) ?: "?",
+                c.getString(3) ?: "", c.getLong(4), c.getInt(5) == Telephony.Sms.MESSAGE_TYPE_INBOX)
         }
         return out
     }
