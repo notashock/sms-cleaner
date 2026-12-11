@@ -1,0 +1,13 @@
+<resources>
+    <color name="bg">#121316</color>
+    <color name="surface">#202227</color>
+    <color name="text">#E6E6EA</color>
+    <color name="subtext">#A0A4AA</color>
+    <color name="accent">#8AB4F8</color>
+    <color name="onAccent">#0B1A33</color>
+    <color name="danger">#F28B82</color>
+    <color name="onDanger">#3B0907</color>
+    <color name="junkTint">#33291A</color>
+    <color name="divider">#2C2E33</color>
+    <color name="selected">#2A3A55</color>
+</resources>
