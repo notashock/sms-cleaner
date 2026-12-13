@@ -50,25 +50,19 @@ class ThreadActivity : Activity() {
 
         list = vbox().apply { setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll = ScrollView(this).apply { addView(list) }
-        val canSend = Brain.isDefault(this)
         input = EditText(this).apply {
-            hint = if (canSend) "Text message" else "Set SMS Cleaner as your messages app to send"
             setText(intent.getStringExtra("sms_body") ?: "")
             textSize = 16f
             maxLines = 5
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setTextColor(col(R.color.text))
             setHintTextColor(col(R.color.subtext))
-            background = rounded(col(R.color.surface), dp(24).toFloat())
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = rounded(col(R.color.surface), dp(22).toFloat())
+            minHeight = dp(44)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
         }
-        val send = ripple(label("➤", 20f, col(R.color.onAccent)).apply {
-            gravity = Gravity.CENTER
-            contentDescription = "Send"
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col(R.color.accent)) }
-            setOnClickListener { send() }
-        })
-        normalTop = topBar(name, subtitle = address.takeIf { it != name }, back = true, leading = avatar(name, 38))
+        val send = iconButton(R.drawable.ic_send, col(R.color.onAccent), "Send", col(R.color.accent)) { send() }
+        normalTop = topBar(name, subtitle = address.takeIf { it != name }, back = true, leading = avatar(name, 40))
         selBar = SelectionBar(this, onClose = { picked.clear(); paintPicked() },
             onAll = { shown.forEach { picked += it.id }; paintPicked() }, onDelete = { confirmDeletePicked() })
         setScreen(vbox().apply {
@@ -78,9 +72,9 @@ class ThreadActivity : Activity() {
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(LinearLayout(this@ThreadActivity).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(10))
+                setPadding(dp(12), dp(8), dp(12), dp(12))
                 addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(send, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+                addView(send, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(10) })
             })
         })
     }
@@ -89,6 +83,8 @@ class ThreadActivity : Activity() {
         super.onResume()
         contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
         Notifier.cancel(this, threadId)
+        // Re-checked each time, so the hint updates right after the app is made the default.
+        input.hint = if (Brain.isDefault(this)) "Text message" else "Set SMS Cleaner as your messages app to send"
         refresh()
     }
 
@@ -137,13 +133,14 @@ class ThreadActivity : Activity() {
 
     private fun bubble(m: Msg) = vbox().apply {
         val mine = m.type != Telephony.Sms.MESSAGE_TYPE_INBOX
-        val big = dp(18).toFloat()
-        val tail = dp(4).toFloat()
+        val big = dp(20).toFloat()
+        val tail = dp(6).toFloat()
         gravity = if (mine) Gravity.END else Gravity.START
         setPadding(0, dp(3), 0, dp(3))
         addView(label(m.body, 16f, if (mine) col(R.color.onAccent) else col(R.color.text)).apply {
             maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            setLineSpacing(0f, 1.1f)
             background = GradientDrawable().apply {
                 setColor(if (mine) col(R.color.accent) else col(R.color.surface))
                 // corners: top-left, top-right, bottom-right, bottom-left; the "tail" corner is sharper

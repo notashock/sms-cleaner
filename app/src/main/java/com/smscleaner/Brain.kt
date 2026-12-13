@@ -135,8 +135,18 @@ object Brain {
     fun shortTime(ctx: Context, date: Long): String = DateUtils.formatDateTime(ctx, date,
         if (DateUtils.isToday(date)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
 
-    fun isDefault(ctx: Context) = Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
+    /** True once we hold the SMS role. RoleManager is the source of truth on Android 10+; some phones (MIUI/HyperOS)
+     *  are slow to update getDefaultSmsPackage, so it is only a fallback. */
+    fun isDefault(ctx: Context): Boolean {
+        val held = runCatching {
+            val rm = ctx.getSystemService(RoleManager::class.java)
+            rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS) && rm.isRoleHeld(RoleManager.ROLE_SMS)
+        }.getOrDefault(false)
+        return held || runCatching { Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName }.getOrDefault(false)
+    }
     fun roleIntent(ctx: Context): Intent = ctx.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_SMS)
+    /** The phone's "Default apps" settings page, for when the role dialog doesn't show (some skins hide it). */
+    fun defaultAppsIntent(): Intent = Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
 
     // shortcut: contact names are loaded once per app run; edits to contacts show after the app restarts.
     @Volatile private var contacts: Map<String, String>? = null
