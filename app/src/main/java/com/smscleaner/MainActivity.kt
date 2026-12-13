@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private var convos: Collection<Convo> = emptyList()
     private var smsDirty = true
     private var resumed = false
+    private var isDefault = false // last known "are we the default SMS app"; re-checked on every return to this screen
     private var query = ""
     private val ui = Handler(Looper.getMainLooper())
     private val debouncedRefresh = Runnable { refresh() }
@@ -60,10 +61,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         list = vbox().apply { setPadding(0, 0, 0, dp(96)) } // room for the floating button
-        val cleanupAction = pill("🧹 Clean up", col(R.color.surface), col(R.color.text)) {
+        val cleanupAction = iconButton(R.drawable.ic_sparkle, col(R.color.accent), "Clean up junk", col(R.color.surface)) {
             startActivity(Intent(this, CleanupActivity::class.java))
         }
-        val fab = pill("✎  Start chat", col(R.color.accent), col(R.color.onAccent)) { askNumber() }.apply { elevation = dp(6).toFloat() }
+        // Round floating compose button, bottom right.
+        val fab = iconButton(R.drawable.ic_compose, col(R.color.onAccent), "Start chat", col(R.color.accent), 58) { askNumber() }
+            .apply { elevation = dp(6).toFloat() }
         normalTop = topBar("Messages", big = true, action = cleanupAction)
         selBar = SelectionBar(this, onClose = { clearPicked() }, onAll = { selectAll() }, onDelete = { confirmDeletePicked() })
         setScreen(FrameLayout(this).apply {
@@ -71,13 +74,17 @@ class MainActivity : Activity() {
                 addView(normalTop)
                 addView(selBar.view, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(12), dp(12), dp(8)) })
                 addView(EditText(this@MainActivity).apply {
-                    hint = "🔍  Search messages and people"
-                    textSize = 15f
+                    hint = "Search"
+                    textSize = 16f
                     isSingleLine = true
                     setTextColor(col(R.color.text))
                     setHintTextColor(col(R.color.subtext))
-                    background = rounded(col(R.color.surface), dp(24).toFloat())
-                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    background = rounded(col(R.color.surface), dp(22).toFloat())
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+                    compoundDrawableTintList = android.content.res.ColorStateList.valueOf(col(R.color.subtext))
+                    compoundDrawablePadding = dp(10)
+                    minHeight = dp(44)
+                    setPadding(dp(14), dp(8), dp(16), dp(8))
                     addTextChangedListener(object : TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                         override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -87,10 +94,10 @@ class MainActivity : Activity() {
                             if (query.isEmpty()) render(convos, lastBucket) else ui.postDelayed(runSearch, 250)
                         }
                     })
-                }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(8)) })
+                }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(10)) })
                 addView(ScrollView(this@MainActivity).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
             })
-            addView(fab, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(16), dp(16), dp(16), dp(20)) })
+            addView(fab, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(20), dp(20), dp(24), dp(28)) })
         })
         list.addView(label("Loading your messages…", 15f, col(R.color.subtext)).apply { setPadding(dp(20), dp(24), dp(20), 0) })
         contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
@@ -104,6 +111,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // The user may have just made us the default app (role dialog or phone Settings): if that changed, redraw,
+        // because the cached path below would otherwise keep showing the "Set as default" card.
+        val nowDefault = Brain.isDefault(this)
+        if (nowDefault != isDefault) { isDefault = nowDefault; smsDirty = true }
         if (smsDirty) return refresh()
         // Nothing changed while away: reuse the list; only the junk count may have moved (after a cleanup).
         val cached = Brain.cachedScan() ?: return refresh()
@@ -121,6 +132,20 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = refresh()
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ROLE_REQUEST) return
+        isDefault = Brain.isDefault(this)
+        if (isDefault) {
+            toast("SMS Cleaner is now your messages app.")
+            // Android grants SMS access along with the role; ask for whatever is still missing.
+            val missing = listOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS)
+                .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+        }
+        smsDirty = true // onResume runs next and redraws
+    }
 
     private fun refresh() {
         if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return render(emptyList(), 0)
@@ -264,15 +289,28 @@ class MainActivity : Activity() {
         list.removeAllViews()
         val sub = col(R.color.subtext)
 
-        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED || !Brain.isDefault(this)) {
+        isDefault = Brain.isDefault(this)
+        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED || !isDefault) {
             list.addView(card().apply {
-                addView(label("Make SMS Cleaner your messages app", 17f, bold = true))
+                addView(label(if (isDefault) "Allow access to your texts" else "Make SMS Cleaner your messages app", 17f, bold = true))
                 addView(label("Needed to read, send, receive and clean up your texts. You can switch back any time in Settings.",
                     14f, sub).apply { setPadding(0, dp(4), 0, dp(12)) })
-                addView(pill("Set as default", col(R.color.accent), col(R.color.onAccent)) {
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(Brain.roleIntent(this@MainActivity), 1)
-                }, LinearLayout.LayoutParams(-2, -2))
+                addView(LinearLayout(this@MainActivity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    if (isDefault) addView(pill("Allow", col(R.color.accent), col(R.color.onAccent)) {
+                        requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS), 1)
+                    }) else {
+                        addView(pill("Set as default", col(R.color.accent), col(R.color.onAccent)) {
+                            @Suppress("DEPRECATION")
+                            runCatching { startActivityForResult(Brain.roleIntent(this@MainActivity), ROLE_REQUEST) }
+                                .onFailure { openDefaultApps() }
+                        })
+                        addView(ripple(label("Open Settings", 15f, col(R.color.accent), bold = true).apply {
+                            setPadding(dp(16), dp(12), dp(12), dp(12))
+                            setOnClickListener { openDefaultApps() }
+                        }))
+                    }
+                })
             }, cardLp())
         }
 
@@ -296,6 +334,12 @@ class MainActivity : Activity() {
         picked.retainAll(convos.mapTo(HashSet()) { it.threadId })
         for (c in convos) list.addView(convoRow(c).also { rowViews[c.threadId] = it })
         paintPicked()
+    }
+
+    private fun openDefaultApps() {
+        runCatching { startActivity(Brain.defaultAppsIntent()) }
+            .onFailure { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+        toast("Choose SMS Cleaner as your SMS app, then come back.")
     }
 
     private fun togglePicked(id: Long) {
@@ -323,24 +367,24 @@ class MainActivity : Activity() {
         val name = Brain.name(this@MainActivity, c.address)
         val unread = c.unread > 0
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        setPadding(dp(20), dp(14), dp(20), dp(14))
         addView(avatar(name))
         addView(vbox().apply {
-            setPadding(dp(14), 0, dp(8), 0)
-            addView(label(name, 16f, bold = unread, lines = 1))
+            setPadding(dp(14), 0, dp(10), 0)
+            addView(label(name, 17f, bold = true, lines = 1))
             addView(label(c.snippet.replace('\n', ' '), 14f, if (unread) col(R.color.text) else col(R.color.subtext),
-                bold = unread, lines = 1))
+                lines = 1).apply { setPadding(0, dp(3), 0, 0) })
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(vbox().apply {
             gravity = Gravity.END
             addView(label(Brain.shortTime(this@MainActivity, c.date), 12f,
                 if (unread) col(R.color.accent) else col(R.color.subtext)).apply { isSingleLine = true; minWidth = dp(52); gravity = Gravity.END })
-            if (unread) addView(label("${c.unread}", 11f, col(R.color.onAccent), bold = true).apply {
+            if (unread) addView(label("${c.unread}", 11f, col(R.color.onDanger), bold = true).apply {
                 gravity = Gravity.CENTER
-                minWidth = dp(20)
-                setPadding(dp(6), dp(1), dp(6), dp(1))
-                background = rounded(col(R.color.accent), dp(10).toFloat())
-            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                minWidth = dp(18)
+                setPadding(dp(5), 0, dp(5), dp(1))
+                background = rounded(col(R.color.danger), dp(9).toFloat())
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
         })
         contentDescription = "$name, ${if (unread) "${c.unread} unread, " else ""}${c.snippet}"
         setOnClickListener {
@@ -399,6 +443,7 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     companion object {
+        const val ROLE_REQUEST = 7
         const val MAX_HIT_ROWS = 300 // texts drawn per search; the rest are still covered by Select all
     }
 }

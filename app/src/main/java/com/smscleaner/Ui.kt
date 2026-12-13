@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -36,22 +37,43 @@ fun <T : View> Context.ripple(v: T): T = v.apply {
     foreground = getDrawable(tv.resourceId)
 }
 
-private val AVATAR_COLORS = longArrayOf(0xFF1A73E8, 0xFF188038, 0xFFE37400, 0xFFA142F4, 0xFFD93025, 0xFF12B5CB, 0xFFC5221F)
+private val AVATAR_COLORS = longArrayOf(0xFF1683FB, 0xFF22A45D, 0xFFF08A00, 0xFF8E5CF7, 0xFFF2453D, 0xFF10A7C2, 0xFFE0569B)
 
-/** Round initial badge; business senders ("VM-AMAZON-S") use their brand's initial. */
-fun Context.avatar(name: String, sizeDp: Int = 44) = TextView(this).apply {
+/** Round initial badge: a soft tint of the sender's color with the initial in full color (reads well in light and dark).
+ *  Business senders ("VM-AMAZON-S") use their brand's initial. */
+fun Context.avatar(name: String, sizeDp: Int = 48) = TextView(this).apply {
     val base = if ('-' in name) groupKey(name) else name
+    val c = AVATAR_COLORS[Math.floorMod(base.hashCode(), AVATAR_COLORS.size)].toInt()
     text = base.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString() ?: "#"
     gravity = Gravity.CENTER
-    setTextColor(0xFFFFFFFF.toInt())
-    textSize = sizeDp / 2.4f
-    typeface = Typeface.DEFAULT_BOLD
+    setTextColor(c)
+    textSize = sizeDp / 2.5f
+    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(AVATAR_COLORS[Math.floorMod(base.hashCode(), AVATAR_COLORS.size)].toInt())
+        setColor((c and 0x00FFFFFF) or 0x2E000000)
     }
     layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
 }
+
+/** A tinted vector icon from res/drawable. */
+fun Context.icon(res: Int, tint: Int) = ImageView(this).apply {
+    setImageResource(res)
+    imageTintList = ColorStateList.valueOf(tint)
+    scaleType = ImageView.ScaleType.CENTER
+}
+
+/** Round tappable icon, optionally on a filled circle. */
+fun Context.iconButton(res: Int, tint: Int, desc: String, bg: Int? = null, sizeDp: Int = 44, onClick: () -> Unit) =
+    icon(res, tint).apply {
+        contentDescription = desc
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg ?: 0) }
+        foreground = this@iconButton.getDrawable(TypedValue().also {
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
+        }.resourceId)
+        setOnClickListener { onClick() }
+    }
 
 fun Context.pill(text: String, bg: Int, fg: Int, onClick: () -> Unit) = ripple(label(text, 15f, fg, bold = true).apply {
     gravity = Gravity.CENTER
@@ -60,7 +82,7 @@ fun Context.pill(text: String, bg: Int, fg: Int, onClick: () -> Unit) = ripple(l
     setOnClickListener { onClick() }
 })
 
-fun Context.card(color: Int = col(R.color.surface)) = vbox(dp(16)).apply { background = rounded(color, dp(20).toFloat()) }
+fun Context.card(color: Int = col(R.color.surface)) = vbox(dp(18)).apply { background = rounded(color, dp(18).toFloat()) }
 
 fun Context.cardLp() = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), dp(6)) }
 
@@ -73,15 +95,13 @@ fun Context.checkBox(ticked: Boolean) = CheckBox(this).apply {
 fun Activity.topBar(title: String, subtitle: String? = null, back: Boolean = false, big: Boolean = false,
                     leading: View? = null, action: View? = null) = LinearLayout(this).apply {
     gravity = Gravity.CENTER_VERTICAL
-    setPadding(dp(if (back) 4 else 20), dp(if (big) 20 else 8), dp(12), dp(8))
-    if (back) addView(ripple(label("←", 22f).apply {
-        setPadding(dp(14), dp(8), dp(14), dp(8))
-        contentDescription = "Back"
-        setOnClickListener { finish() }
-    }))
+    // Big: a large page title with breathing room above it, like a phone's built-in Messages app.
+    setPadding(dp(if (back) 6 else 24), dp(if (big) 36 else 8), dp(if (big) 16 else 12), dp(if (big) 14 else 8))
+    if (back) addView(iconButton(R.drawable.ic_back, col(R.color.text), "Back") { finish() },
+        LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(4) })
     leading?.let { addView(it); (it.layoutParams as? LinearLayout.LayoutParams)?.rightMargin = dp(12) }
     addView(vbox().apply {
-        addView(label(title, if (big) 30f else 19f, bold = true, lines = 1))
+        addView(label(title, if (big) 34f else 18f, bold = true, lines = 1))
         subtitle?.let { addView(label(it, 13f, col(R.color.subtext), lines = 1)) }
     }, LinearLayout.LayoutParams(0, -2, 1f))
     action?.let { addView(it) }
@@ -110,11 +130,7 @@ class SelectionBar(a: Activity, onClose: () -> Unit, onAll: () -> Unit, onDelete
         setPadding(a.dp(4), a.dp(10), a.dp(12), a.dp(10))
         visibility = View.GONE
         background = rounded(a.col(R.color.selected), a.dp(16).toFloat())
-        addView(a.ripple(a.label("✕", 20f).apply {
-            setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
-            contentDescription = "Cancel selection"
-            setOnClickListener { onClose() }
-        }))
+        addView(a.iconButton(R.drawable.ic_close, a.col(R.color.text), "Cancel selection") { onClose() })
         addView(count, LinearLayout.LayoutParams(0, -2, 1f))
         addView(a.ripple(allLabel.apply {
             setPadding(a.dp(10), a.dp(8), a.dp(12), a.dp(8))
