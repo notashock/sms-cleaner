@@ -104,6 +104,7 @@ fun Activity.setScreen(root: View) {
 /** Stands in for the top bar while items are selected: ✕, "N selected", Select all, Delete. */
 class SelectionBar(a: Activity, onClose: () -> Unit, onAll: () -> Unit, onDelete: () -> Unit) {
     private val count = a.label("", 18f, bold = true)
+    private val allLabel = a.label("Select all", 14f, a.col(R.color.accent), bold = true)
     val view = LinearLayout(a).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(a.dp(4), a.dp(10), a.dp(12), a.dp(10))
@@ -115,7 +116,7 @@ class SelectionBar(a: Activity, onClose: () -> Unit, onAll: () -> Unit, onDelete
             setOnClickListener { onClose() }
         }))
         addView(count, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(a.ripple(a.label("Select all", 14f, a.col(R.color.accent), bold = true).apply {
+        addView(a.ripple(allLabel.apply {
             setPadding(a.dp(10), a.dp(8), a.dp(12), a.dp(8))
             setOnClickListener { onAll() }
         }))
@@ -123,8 +124,9 @@ class SelectionBar(a: Activity, onClose: () -> Unit, onAll: () -> Unit, onDelete
             .apply { setPadding(a.dp(16), a.dp(8), a.dp(16), a.dp(8)) })
     }
 
-    fun show(n: Int) {
+    fun show(n: Int, all: String = "Select all") {
         view.visibility = if (n > 0) View.VISIBLE else View.GONE
         count.text = "$n selected"
+        allLabel.text = all
     }
 }

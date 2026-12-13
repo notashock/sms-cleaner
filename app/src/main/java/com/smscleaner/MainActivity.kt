@@ -3,6 +3,7 @@ package com.smscleaner
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -36,6 +37,10 @@ class MainActivity : Activity() {
     private lateinit var selBar: SelectionBar
     private val picked = LinkedHashSet<Long>()        // selected thread ids
     private val rowViews = HashMap<Long, View>()
+    private val pickedTexts = LinkedHashSet<Long>()   // selected single texts (search results)
+    private val textRows = HashMap<Long, View>()
+    private var searchPeople: List<Long> = emptyList()      // thread ids of conversations matching the search
+    private var searchHits: List<Brain.Hit> = emptyList()   // texts matching the search
     @Volatile private var lastBucket = 0
     private var convos: Collection<Convo> = emptyList()
     private var smsDirty = true
@@ -60,10 +65,7 @@ class MainActivity : Activity() {
         }
         val fab = pill("✎  Start chat", col(R.color.accent), col(R.color.onAccent)) { askNumber() }.apply { elevation = dp(6).toFloat() }
         normalTop = topBar("Messages", big = true, action = cleanupAction)
-        selBar = SelectionBar(this, onClose = { clearPicked() }, onAll = {
-            convos.forEach { picked += it.threadId }
-            paintPicked()
-        }, onDelete = { confirmDeletePicked() })
+        selBar = SelectionBar(this, onClose = { clearPicked() }, onAll = { selectAll() }, onDelete = { confirmDeletePicked() })
         setScreen(FrameLayout(this).apply {
             addView(vbox().apply {
                 addView(normalTop)
@@ -149,17 +151,31 @@ class MainActivity : Activity() {
 
     private fun renderSearch(q: String, hits: List<Brain.Hit>) {
         list.removeAllViews()
+        rowViews.clear(); textRows.clear()
         val sub = col(R.color.subtext)
         val people = convos.filter { Brain.name(this, it.address).contains(q, true) || it.address.contains(q, true) }
+        searchPeople = people.map { it.threadId }
+        searchHits = hits
+        picked.retainAll(searchPeople.toSet())             // only what's on screen stays selected
+        pickedTexts.retainAll(hits.mapTo(HashSet()) { it.id })
         if (people.isNotEmpty()) {
-            list.addView(label("Conversations", 13f, sub, bold = true).apply { setPadding(dp(20), dp(8), dp(20), dp(4)) })
-            rowViews.clear()
-            people.take(20).forEach { c -> list.addView(convoRow(c).also { rowViews[c.threadId] = it }) }
-            paintPicked()
+            list.addView(label("Conversations · ${people.size}", 13f, sub, bold = true).apply { setPadding(dp(20), dp(8), dp(20), dp(4)) })
+            people.forEach { c -> list.addView(convoRow(c).also { rowViews[c.threadId] = it }) }
         }
-        list.addView(label(if (hits.isEmpty()) "No messages contain “$q”" else "Messages", 13f, sub, bold = true)
-            .apply { setPadding(dp(20), dp(12), dp(20), dp(4)) })
-        for (h in hits) list.addView(ripple(LinearLayout(this).apply {
+        list.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(12), dp(12), dp(4))
+            val more = if (hits.size >= Brain.SEARCH_LIMIT) "+" else ""
+            addView(label(if (hits.isEmpty()) "No messages contain “$q”" else "Messages · ${hits.size}$more", 13f, sub, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            if (hits.isNotEmpty() || people.isNotEmpty()) addView(ripple(label("Select all ${people.size + hits.size}", 13f,
+                col(R.color.accent), bold = true).apply {
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                contentDescription = "Select all search results"
+                setOnClickListener { selectAll() }
+            }))
+        })
+        for (h in hits.take(MAX_HIT_ROWS)) list.addView(ripple(LinearLayout(this).apply {
             val name = Brain.name(this@MainActivity, h.address)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
@@ -170,8 +186,27 @@ class MainActivity : Activity() {
                 addView(label(highlight(h.body, q), 14f, sub, lines = 2))
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(label(Brain.shortTime(this@MainActivity, h.date), 12f, sub, lines = 1))
-            setOnClickListener { startActivity(ThreadActivity.intent(this@MainActivity, h.address)) }
-        }))
+            setOnClickListener {
+                if (picked.isNotEmpty() || pickedTexts.isNotEmpty()) toggleText(h.id)
+                else startActivity(ThreadActivity.intent(this@MainActivity, h.address))
+            }
+            setOnLongClickListener { toggleText(h.id); true } // long-press starts multi-select
+        }).also { textRows[h.id] = it })
+        if (hits.size > MAX_HIT_ROWS) list.addView(label("…and ${hits.size - MAX_HIT_ROWS} more texts, included in Select all",
+            13f, sub).apply { setPadding(dp(20), dp(8), dp(20), 0) })
+        paintPicked()
+    }
+
+    /** While searching: only the matches. Otherwise: every conversation. */
+    private fun selectAll() {
+        val (c, t) = selectAllTargets(query.isNotEmpty(), convos.map { it.threadId }, searchPeople, searchHits.map { it.id })
+        picked += c; pickedTexts += t
+        paintPicked()
+    }
+
+    private fun toggleText(id: Long) {
+        if (!pickedTexts.remove(id)) pickedTexts += id
+        paintPicked()
     }
 
     /** Matches in bold accent, with the snippet starting near the first match. */
@@ -256,7 +291,8 @@ class MainActivity : Activity() {
             addView(label("Tap Start chat to send your first text.", 14f, sub))
         })
 
-        rowViews.clear()
+        rowViews.clear(); textRows.clear(); pickedTexts.clear()
+        searchPeople = emptyList(); searchHits = emptyList()
         picked.retainAll(convos.mapTo(HashSet()) { it.threadId })
         for (c in convos) list.addView(convoRow(c).also { rowViews[c.threadId] = it })
         paintPicked()
@@ -267,18 +303,20 @@ class MainActivity : Activity() {
         paintPicked()
     }
 
-    private fun clearPicked() { picked.clear(); paintPicked() }
+    private fun clearPicked() { picked.clear(); pickedTexts.clear(); paintPicked() }
 
     /** Highlights selected rows and swaps the top bar for the selection bar. */
     private fun paintPicked() {
         for ((id, v) in rowViews) v.setBackgroundColor(if (id in picked) col(R.color.selected) else 0)
-        selBar.show(picked.size)
-        normalTop.visibility = if (picked.isEmpty()) View.VISIBLE else View.GONE
+        for ((id, v) in textRows) v.setBackgroundColor(if (id in pickedTexts) col(R.color.selected) else 0)
+        val n = picked.size + pickedTexts.size
+        selBar.show(n, if (query.isEmpty()) "Select all" else "Select all ${searchPeople.size + searchHits.size}")
+        normalTop.visibility = if (n == 0) View.VISIBLE else View.GONE
     }
 
     @Deprecated("Activity API; fine here")
     override fun onBackPressed() {
-        if (picked.isNotEmpty()) clearPicked() else @Suppress("DEPRECATION") super.onBackPressed()
+        if (picked.isNotEmpty() || pickedTexts.isNotEmpty()) clearPicked() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun convoRow(c: Convo) = ripple(LinearLayout(this).apply {
@@ -306,7 +344,7 @@ class MainActivity : Activity() {
         })
         contentDescription = "$name, ${if (unread) "${c.unread} unread, " else ""}${c.snippet}"
         setOnClickListener {
-            if (picked.isNotEmpty()) togglePicked(c.threadId)
+            if (picked.isNotEmpty() || pickedTexts.isNotEmpty()) togglePicked(c.threadId)
             else startActivity(ThreadActivity.intent(this@MainActivity, c.address))
         }
         setOnLongClickListener { togglePicked(c.threadId); true } // long-press starts multi-select
@@ -315,10 +353,16 @@ class MainActivity : Activity() {
     private fun confirmDeletePicked() {
         if (!Brain.isDefault(this)) return toast("Make SMS Cleaner your messages app first.")
         val ids = picked.toList()
+        val texts = searchHits.filter { it.id in pickedTexts && it.threadId !in picked } // whole chats already cover theirs
         val n = ids.size
+        val what = listOfNotNull(
+            if (n > 0) "$n conversation${if (n == 1) "" else "s"}" else null,
+            if (texts.isNotEmpty()) "${texts.size} text${if (texts.size == 1) "" else "s"}" else null,
+        ).joinToString(" and ")
+        if (what.isEmpty()) return
         AlertDialog.Builder(this)
-            .setTitle("Delete $n conversation${if (n == 1) "" else "s"}?")
-            .setMessage("All their texts are permanently deleted. SMS Cleaner learns from the received ones as junk " +
+            .setTitle("Delete $what?")
+            .setMessage("They are permanently deleted. SMS Cleaner learns from the received ones as junk " +
                 "and updates its junk groups right away.")
             .setPositiveButton("Delete") { _, _ ->
                 clearPicked()
@@ -328,11 +372,14 @@ class MainActivity : Activity() {
                         val r = Brain.readInbox(this, "thread_id = ?", arrayOf("$id"))
                         if (contentResolver.delete(Telephony.Sms.CONTENT_URI, "thread_id = ?", arrayOf("$id")) > 0) received += r
                     }
+                    for (h in texts) if (contentResolver.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, h.id),
+                            null, null) > 0 && h.received) received += h.toSms()
                     Brain.use(this) { it.applyDecision(received, emptyList()) }
                     lastBucket = Brain.scan(this).bucket // re-score everything with what it just learned
                     runOnUiThread {
-                        toast("Deleted $n conversation${if (n == 1) "" else "s"}. Learned from ${received.size} received texts.")
+                        toast("Deleted $what. Learned from ${received.size} received texts.")
                         refresh()
+                        if (query.isNotEmpty()) search()
                     }
                 }.start()
             }
@@ -350,4 +397,8 @@ class MainActivity : Activity() {
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    companion object {
+        const val MAX_HIT_ROWS = 300 // texts drawn per search; the rest are still covered by Select all
+    }
 }

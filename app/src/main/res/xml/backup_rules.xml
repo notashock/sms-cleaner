@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: back up only what the app learned. -->
+<full-backup-content>
+    <include domain="file" path="model.txt" />
+    <include domain="file" path="snapshot.txt" />
+</full-backup-content>

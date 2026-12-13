@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: back up (and copy to a new phone) only what the app learned. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="model.txt" />
+        <include domain="file" path="snapshot.txt" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="model.txt" />
+        <include domain="file" path="snapshot.txt" />
+    </device-transfer>
+</data-extraction-rules>
