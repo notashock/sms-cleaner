@@ -54,7 +54,7 @@ object Notifier {
         nm.notify(threadId.toInt(), Notification.Builder(ctx, if (junk) JUNK else MAIN)
             .setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle(Brain.name(ctx, address) + if (junk) " · likely junk" else "")
-            .setContentText(body)
+            .setContentText(SmsParser.parse(address, body)?.summary ?: body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setAutoCancel(true)

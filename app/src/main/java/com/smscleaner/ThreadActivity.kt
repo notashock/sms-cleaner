@@ -23,7 +23,7 @@ import android.widget.Toast
 
 /** One conversation: chat bubbles grouped by day, compose bar, long-press a text to delete it. */
 class ThreadActivity : Activity() {
-    private data class Msg(val id: Long, val type: Int, val body: String, val date: Long)
+    private data class Msg(val id: Long, val type: Int, val body: String, val date: Long, val parsed: Parsed?)
 
     private lateinit var address: String
     private var threadId = 0L
@@ -93,13 +93,27 @@ class ThreadActivity : Activity() {
         contentResolver.unregisterContentObserver(observer)
     }
 
+    private var loadNo = 0
+
+    /** Reads and parses off the main thread; only the latest load gets drawn. */
     private fun refresh() {
+        val no = ++loadNo
+        Thread {
+            val msgs = load()
+            runOnUiThread { if (no == loadNo && !isDestroyed) show(msgs) }
+        }.start()
+    }
+
+    private fun load(): List<Msg> {
         val msgs = ArrayList<Msg>()
         var unread = false
         contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf("_id", "type", "body", "date", "read"),
             "thread_id = ?", arrayOf("$threadId"), "date DESC")?.use { c ->
             while (msgs.size < 500 && c.moveToNext()) {
-                msgs += Msg(c.getLong(0), c.getInt(1), c.getString(2) ?: "", c.getLong(3))
+                val body = c.getString(2) ?: ""
+                val received = c.getInt(1) == Telephony.Sms.MESSAGE_TYPE_INBOX
+                msgs += Msg(c.getLong(0), c.getInt(1), body, c.getLong(3),
+                    if (received) Brain.parsed(c.getLong(0), address, body) else null)
                 if (c.getInt(4) == 0) unread = true
             }
         }
@@ -107,7 +121,10 @@ class ThreadActivity : Activity() {
         if (unread && Brain.isDefault(this)) contentResolver.update(Telephony.Sms.CONTENT_URI,
             ContentValues().apply { put(Telephony.Sms.READ, 1); put(Telephony.Sms.SEEN, 1) },
             "thread_id = ? AND read = 0", arrayOf("$threadId"))
+        return msgs
+    }
 
+    private fun show(msgs: List<Msg>) {
         list.removeAllViews()
         rows.clear()
         shown = msgs
@@ -125,10 +142,19 @@ class ThreadActivity : Activity() {
                     gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(6))
                 }, LinearLayout.LayoutParams(-1, -2))
             }
-            list.addView(bubble(m).also { rows[m.id] = it })
+            list.addView((if (m.parsed != null) smart(m, m.parsed) else bubble(m)).also { rows[m.id] = it })
         }
         paintPicked()
         if (picked.isEmpty()) scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    /** A text the app understood: a neat card, with the original wording one tap away. */
+    private fun smart(m: Msg, p: Parsed) = vbox().apply {
+        setPadding(0, dp(5), dp(28), dp(5))
+        addView(smartCard(p, m.body, m.date, DateUtils.formatDateTime(this@ThreadActivity, m.date, DateUtils.FORMAT_SHOW_TIME), null,
+             onTap = { if (picked.isNotEmpty()) { toggle(m.id); true } else false }).apply {
+            setOnLongClickListener { toggle(m.id); true }
+        }, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun bubble(m: Msg) = vbox().apply {

@@ -39,6 +39,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".HighlightsActivity" android:exported="false" />
         <activity android:name=".CleanupActivity" android:exported="false" />
 
         <receiver android:name=".SentStatusReceiver" android:exported="false" />

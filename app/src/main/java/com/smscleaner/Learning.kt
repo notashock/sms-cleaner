@@ -199,8 +199,21 @@ object LearningFile {
 
 /**
  * What "Select all" picks: while searching, only what the search found (matching conversations and texts);
- * otherwise every conversation. Returns (conversation ids, text ids).
+ * otherwise every conversation on screen. Returns (conversation ids, text ids).
  */
 fun selectAllTargets(searching: Boolean, allConvos: Collection<Long>, matchedConvos: Collection<Long>,
                      matchedTexts: Collection<Long>): Pair<Set<Long>, Set<Long>> =
     if (searching) matchedConvos.toSet() to matchedTexts.toSet() else allConvos.toSet() to emptySet()
+
+/** The filter chips above the conversation list. */
+enum class ChatFilter(val title: String, val empty: String) {
+    ALL("All", "No conversations yet"),
+    UNREAD("Unread", "You're all caught up"),
+    PEOPLE("People", "No chats with people yet"),
+    BUSINESS("Businesses", "No business texts yet");
+
+    fun shows(address: String, unread: Int): Boolean {
+        val person = address.none { it.isLetter() } && address.count { it.isDigit() } > 8 // short codes are businesses
+        return when (this) { ALL -> true; UNREAD -> unread > 0; PEOPLE -> person; BUSINESS -> !person }
+    }
+}

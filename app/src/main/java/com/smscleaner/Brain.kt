@@ -11,6 +11,8 @@ import android.provider.Telephony
 import android.text.format.DateUtils
 import android.widget.LinearLayout
 import java.io.File
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 
 /** One shared learner for every screen and the SMS receiver, kept in memory and saved to files when it changes. */
 object Brain {
@@ -131,6 +133,14 @@ object Brain {
         return out
     }
 
+    private val parsedTexts = ConcurrentHashMap<Pair<Long, Int>, Optional<Parsed>>()
+
+    /** [SmsParser.parse], remembered for this app run. The body is part of the key because Android can reuse a deleted text's id. */
+    fun parsed(id: Long, sender: String, body: String): Parsed? {
+        if (parsedTexts.size > 20000) parsedTexts.clear()
+        return parsedTexts.getOrPut(id to body.hashCode()) { Optional.ofNullable(SmsParser.parse(sender, body)) }.orElse(null)
+    }
+
     /** Time for today's texts, otherwise a short date ("9 Dec"; the year only if it isn't this year). */
     fun shortTime(ctx: Context, date: Long): String = DateUtils.formatDateTime(ctx, date,
         if (DateUtils.isToday(date)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
@@ -152,9 +162,9 @@ object Brain {
     @Volatile private var contacts: Map<String, String>? = null
     private fun phoneKey(n: String) = n.filter { it.isDigit() }.takeLast(10)
 
-    /** Contact name for a number (one bulk contacts query, then in-memory), else the address itself. */
+    /** Contact name for a number (one bulk contacts query, then in-memory) or brand for a business sender, else the address. */
     fun name(ctx: Context, address: String): String {
-        if (address.any { it.isLetter() }) return address
+        if (address.any { it.isLetter() }) return brandName(address)
         val map = contacts ?: loadContacts(ctx) ?: return address
         return map[phoneKey(address)] ?: address
     }
