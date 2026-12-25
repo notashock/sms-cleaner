@@ -1,6 +1,6 @@
 # SMS Cleaner (Android)
 
-A texting app (conversations, chat view, send/receive, notifications, contact names) with a self-learning cleanup built in. Runs on your phone, entirely offline. Learns which texts you delete, puts look-alike texts in a cleanup bucket, and deletes them only when you tap **Go ahead**.
+A texting app (conversations, chat view, send/receive, notifications, contact names) with a self-learning cleanup built in. Runs on your phone: your texts never leave it, and the internet is used only to update the app. Learns which texts you delete, puts look-alike texts in a cleanup bucket, and deletes them only when you tap **Go ahead**.
 
 - Tap **Make SMS Cleaner your messages app** once; Android requires that for sending, receiving and deleting.
 - Long-press a conversation or a text to delete it; received texts you delete are learned as junk.
@@ -32,3 +32,10 @@ Day one it knows nothing: tick spam yourself and tap Go ahead, or just keep dele
 Android only lets the **default SMS app** delete texts. On Go ahead the app asks to become the default for a moment, deletes, then sends you to switch back.
 - Deleted texts are **permanently** removed; there is no undo.
 - Until you switch back, you won't get new-text notifications, and picture messages (MMS) can be lost. Switch back right away.
+
+## Updates
+Every merge to `main` is published as a [release](https://github.com/notashock/sms-cleaner/releases/latest), and the app updates itself from there.
+- It checks when you open it and about twice a day in the background. The first time, tap **Update** on the home screen and allow installs from SMS Cleaner.
+- After that, on Android 12+ new versions install by themselves while the app is closed, and a notification tells you. If your phone still wants a confirmation (Android 10 and 11 always do), you get a notification and tap **Update**.
+- To stop automatic installs, turn off SMS Cleaner under Settings → Install unknown apps.
+- Builds made on a PC (version 1.0.1) don't check for updates.

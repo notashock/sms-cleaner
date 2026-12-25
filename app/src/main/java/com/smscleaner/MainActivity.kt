@@ -111,6 +111,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        Updater.onChange = { if (query.isEmpty()) render(convos, lastBucket) }
+        Updater.onHomeOpened(this)
         // The user may have just made us the default app (role dialog or phone Settings): if that changed, redraw,
         // because the cached path below would otherwise keep showing the "Set as default" card.
         val nowDefault = Brain.isDefault(this)
@@ -124,6 +126,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         resumed = false
+        Updater.onChange = null
     }
 
     override fun onDestroy() {
@@ -289,6 +292,7 @@ class MainActivity : Activity() {
         list.removeAllViews()
         val sub = col(R.color.subtext)
 
+        Updater.card(this)?.let { list.addView(it, cardLp()) }
         isDefault = Brain.isDefault(this)
         if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED || !isDefault) {
             list.addView(card().apply {
