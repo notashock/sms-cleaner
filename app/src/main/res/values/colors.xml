@@ -1,14 +1,20 @@
 <resources>
-    <!-- Clean light "Mi-style" palette: white page, soft grey fills, one bright blue accent. -->
-    <color name="bg">#FFFFFF</color>
-    <color name="surface">#F3F4F6</color>
-    <color name="text">#141414</color>
-    <color name="subtext">#8A8D93</color>
-    <color name="accent">#1683FB</color>
+    <!-- Cool grey page, white cards, one electric blue accent; the last five name a kind of text (code, money, bill, order, trip). -->
+    <color name="bg">#F2F4F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="chip">#E6EAF3</color>
+    <color name="text">#12151C</color>
+    <color name="subtext">#667085</color>
+    <color name="accent">#2F5BFF</color>
     <color name="onAccent">#FFFFFF</color>
-    <color name="danger">#F2453D</color>
+    <color name="danger">#E5372F</color>
     <color name="onDanger">#FFFFFF</color>
-    <color name="junkTint">#FFF5E6</color>
-    <color name="divider">#EEEFF1</color>
-    <color name="selected">#E5F0FF</color>
+    <color name="junkTint">#FFF1DC</color>
+    <color name="divider">#E3E7EF</color>
+    <color name="selected">#DCE5FF</color>
+    <color name="otp">#6B3FE0</color>
+    <color name="money">#0B8552</color>
+    <color name="bill">#A85F00</color>
+    <color name="order">#C9430E</color>
+    <color name="travel">#0A749C</color>
 </resources>

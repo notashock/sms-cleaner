@@ -24,21 +24,28 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 
-/** Home screen: conversations, plus cards for setup and the cleanup bucket. */
+/** Home screen: conversations with search and filters, plus a card for setup. */
 class MainActivity : Activity() {
-    data class Convo(val threadId: Long, val address: String, val snippet: String, val date: Long, var unread: Int)
+    data class Convo(val threadId: Long, val address: String, val snippet: String, val date: Long, var unread: Int) {
+        val parsed = SmsParser.parse(address, snippet) // read once, off the main thread
+    }
 
     private lateinit var list: LinearLayout
     private lateinit var normalTop: View
+    private lateinit var tabs: TabBar
+    private lateinit var chips: ChipRow
+    private var filter = ChatFilter.ALL
     private lateinit var selBar: SelectionBar
     private val picked = LinkedHashSet<Long>()        // selected thread ids
     private val rowViews = HashMap<Long, View>()
     private val pickedTexts = LinkedHashSet<Long>()   // selected single texts (search results)
     private val textRows = HashMap<Long, View>()
+    private var visibleChats: List<Long> = emptyList()      // thread ids the current filter shows
     private var searchPeople: List<Long> = emptyList()      // thread ids of conversations matching the search
     private var searchHits: List<Brain.Hit> = emptyList()   // texts matching the search
     @Volatile private var lastBucket = 0
@@ -61,13 +68,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         list = vbox().apply { setPadding(0, 0, 0, dp(96)) } // room for the floating button
-        val cleanupAction = iconButton(R.drawable.ic_sparkle, col(R.color.accent), "Clean up junk", col(R.color.surface)) {
-            startActivity(Intent(this, CleanupActivity::class.java))
-        }
         // Round floating compose button, bottom right.
         val fab = iconButton(R.drawable.ic_compose, col(R.color.onAccent), "Start chat", col(R.color.accent), 58) { askNumber() }
             .apply { elevation = dp(6).toFloat() }
-        normalTop = topBar("Messages", big = true, action = cleanupAction)
+        normalTop = topBar("Messages", big = true)
+        tabs = TabBar(this, Tab.CHATS)
+        chips = ChipRow(this) { filter = ChatFilter.values()[it]; render(convos, lastBucket) }
         selBar = SelectionBar(this, onClose = { clearPicked() }, onAll = { selectAll() }, onDelete = { confirmDeletePicked() })
         setScreen(FrameLayout(this).apply {
             addView(vbox().apply {
@@ -91,14 +97,17 @@ class MainActivity : Activity() {
                         override fun afterTextChanged(e: Editable?) {
                             query = e.toString().trim()
                             ui.removeCallbacks(runSearch)
+                            chips.view.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
                             if (query.isEmpty()) render(convos, lastBucket) else ui.postDelayed(runSearch, 250)
                         }
                     })
-                }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(10)) })
+                }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(12)) })
+                addView(chips.view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
                 addView(ScrollView(this@MainActivity).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(tabs.view)
             })
-            addView(fab, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(20), dp(20), dp(24), dp(28)) })
-        })
+            addView(fab, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(20), dp(20), dp(22), dp(96)) })
+        }, hideWhenTyping = tabs.view)
         list.addView(label("Loading your messages…", 15f, col(R.color.subtext)).apply { setPadding(dp(20), dp(24), dp(20), 0) })
         contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
 
@@ -222,9 +231,9 @@ class MainActivity : Activity() {
         paintPicked()
     }
 
-    /** While searching: only the matches. Otherwise: every conversation. */
+    /** While searching: only the matches. Otherwise: the conversations the current filter shows. */
     private fun selectAll() {
-        val (c, t) = selectAllTargets(query.isNotEmpty(), convos.map { it.threadId }, searchPeople, searchHits.map { it.id })
+        val (c, t) = selectAllTargets(query.isNotEmpty(), visibleChats, searchPeople, searchHits.map { it.id })
         picked += c; pickedTexts += t
         paintPicked()
     }
@@ -314,25 +323,22 @@ class MainActivity : Activity() {
             }, cardLp())
         }
 
-        if (bucket > 0) list.addView(ripple(card(col(R.color.junkTint)).apply {
-            addView(label("🧹  $bucket text${if (bucket == 1) "" else "s"} look like junk", 17f, bold = true))
-            addView(label("Grouped by sender and ready to review. Nothing is deleted until you say so.", 14f, sub)
-                .apply { setPadding(0, dp(4), 0, dp(8)) })
-            addView(label("Review  →", 15f, col(R.color.accent), bold = true))
-            setOnClickListener { startActivity(Intent(this@MainActivity, CleanupActivity::class.java)) }
-        }), cardLp())
+        tabs.setJunk(bucket)
+        val unread = convos.count { it.unread > 0 }
+        chips.show(ChatFilter.values().map { if (it == ChatFilter.UNREAD && unread > 0) "${it.title}  $unread" else it.title }, filter.ordinal)
+        val visible = convos.filter { filter.shows(it.address, it.unread) }
+        visibleChats = visible.map { it.threadId }
 
-        if (convos.isEmpty()) list.addView(vbox(dp(32)).apply {
+        if (visible.isEmpty()) list.addView(vbox(dp(32)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(label("💬", 48f))
-            addView(label("No conversations yet", 18f, bold = true).apply { setPadding(0, dp(8), 0, dp(4)) })
-            addView(label("Tap Start chat to send your first text.", 14f, sub))
+            addView(label(if (convos.isEmpty()) "No conversations yet" else filter.empty, 18f, bold = true).apply { setPadding(0, dp(24), 0, dp(4)) })
+            if (convos.isEmpty()) addView(label("Tap the pencil to send your first text.", 14f, sub))
         })
 
         rowViews.clear(); textRows.clear(); pickedTexts.clear()
         searchPeople = emptyList(); searchHits = emptyList()
-        picked.retainAll(convos.mapTo(HashSet()) { it.threadId })
-        for (c in convos) list.addView(convoRow(c).also { rowViews[c.threadId] = it })
+        picked.retainAll(visibleChats.toSet()) // only what's on screen stays selected
+        for (c in visible) list.addView(convoRow(c).also { rowViews[c.threadId] = it })
         paintPicked()
     }
 
@@ -372,21 +378,28 @@ class MainActivity : Activity() {
         addView(vbox().apply {
             setPadding(dp(14), 0, dp(10), 0)
             addView(label(name, 17f, bold = true, lines = 1))
-            addView(label(c.snippet.replace('\n', ' '), 14f, if (unread) col(R.color.text) else col(R.color.subtext),
-                lines = 1).apply { setPadding(0, dp(3), 0, 0) })
+            addView(LinearLayout(this@MainActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, 0)
+                c.parsed?.let { addView(icon(it.icon(), col(it.tint())).apply { scaleType = ImageView.ScaleType.FIT_CENTER },
+                    LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(6) }) }
+                addView(label(c.parsed?.summary ?: c.snippet.replace('\n', ' '), 14f,
+                    if (unread) col(R.color.text) else col(R.color.subtext), lines = 1))
+            })
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(vbox().apply {
             gravity = Gravity.END
             addView(label(Brain.shortTime(this@MainActivity, c.date), 12f,
-                if (unread) col(R.color.accent) else col(R.color.subtext)).apply { isSingleLine = true; minWidth = dp(52); gravity = Gravity.END })
-            if (unread) addView(label("${c.unread}", 11f, col(R.color.onDanger), bold = true).apply {
+                if (unread) col(R.color.accent) else col(R.color.subtext)).apply { isSingleLine = true; minWidth = dp(52); gravity = Gravity.END },
+                LinearLayout.LayoutParams(-2, -2))
+            if (unread) addView(label("${c.unread}", 11f, col(R.color.onAccent), bold = true).apply {
                 gravity = Gravity.CENTER
                 minWidth = dp(18)
                 setPadding(dp(5), 0, dp(5), dp(1))
-                background = rounded(col(R.color.danger), dp(9).toFloat())
+                background = rounded(col(R.color.accent), dp(9).toFloat())
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
         })
-        contentDescription = "$name, ${if (unread) "${c.unread} unread, " else ""}${c.snippet}"
+        contentDescription = "$name, ${if (unread) "${c.unread} unread, " else ""}${c.parsed?.summary ?: c.snippet}"
         setOnClickListener {
             if (picked.isNotEmpty() || pickedTexts.isNotEmpty()) togglePicked(c.threadId)
             else startActivity(ThreadActivity.intent(this@MainActivity, c.address))
