@@ -5,7 +5,8 @@ A texting app (conversations, chat view, send/receive, notifications, contact na
 - Tap **Make SMS Cleaner your messages app** once; Android requires that for sending, receiving and deleting.
 - Long-press a conversation or a text to delete it; received texts you delete are learned as junk.
 - New texts that look like junk arrive with a silent notification.
-- **Cleanup (N)** on the home screen shows how many texts are waiting in the bucket.
+- Three tabs: **Chats**, **Highlights** and **Clean up** (its badge shows how many texts look like junk). Chats can be filtered to Unread, People or Businesses.
+- One-time codes, bank/card/UPI payments, bills, orders and trips are shown as cards instead of long texts; tap a card for the original wording. **Highlights** collects them from every chat, with money spent and received per month.
 - Not supported: picture/group messages (MMS) and RCS chat. While this is your messages app, MMS are not received.
 
 ## Install
@@ -14,6 +15,9 @@ APK: `app/build/outputs/apk/debug/app-debug.apk` (Android 10+).
 - Or copy the APK to the phone and open it (allow "Install unknown apps").
 
 Rebuild: `.\gradlew.bat testDebugUnitTest assembleDebug`
+
+## How texts become cards
+`SmsParser.kt` matches the wording Indian banks, couriers, billers and IRCTC/airlines commonly use; nothing leaves the phone. If it isn't sure, you see the ordinary text. Only business senders get cards (an ordinary phone number can only produce a one-time code), and promotional senders (`-P`) don't. Monthly totals add up what the texts say: payments your bank didn't text about are missing, failed payments and credit card bill payments received are left out, and a payment reported twice with the same reference counts once. To support a new wording, add a sample to `SmsParserTest.kt` and adjust the pattern.
 
 ## How it learns
 - Every time you open the app it compares your inbox with what it saw last time.

@@ -1,13 +1,20 @@
 <resources>
-    <color name="bg">#000000</color>
-    <color name="surface">#1C1C1E</color>
-    <color name="text">#F2F2F4</color>
-    <color name="subtext">#8E8E93</color>
-    <color name="accent">#3D97FF</color>
+    <!-- Dark counterpart of values/colors.xml. -->
+    <color name="bg">#0C0E13</color>
+    <color name="surface">#171A21</color>
+    <color name="chip">#252A35</color>
+    <color name="text">#F1F3F8</color>
+    <color name="subtext">#98A0B0</color>
+    <color name="accent">#4C78FF</color>
     <color name="onAccent">#FFFFFF</color>
-    <color name="danger">#FF5C55</color>
+    <color name="danger">#F0524B</color>
     <color name="onDanger">#FFFFFF</color>
-    <color name="junkTint">#2B2216</color>
-    <color name="divider">#1F1F22</color>
-    <color name="selected">#14294A</color>
+    <color name="junkTint">#2E2414</color>
+    <color name="divider">#262B35</color>
+    <color name="selected">#1C2B57</color>
+    <color name="otp">#AB90FF</color>
+    <color name="money">#3FD598</color>
+    <color name="bill">#FFB84D</color>
+    <color name="order">#FF8F63</color>
+    <color name="travel">#52C4EE</color>
 </resources>

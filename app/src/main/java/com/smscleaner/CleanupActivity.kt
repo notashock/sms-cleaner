@@ -29,11 +29,13 @@ class CleanupActivity : Activity() {
         super.onCreate(savedInstanceState)
         list = vbox().apply { setPadding(0, dp(4), 0, dp(12)) }
         goButton = pill("Nothing selected", col(R.color.danger), col(R.color.onDanger)) { onGo() }
+        val tabs = TabBar(this, Tab.CLEANUP)
         setScreen(vbox().apply {
-            addView(topBar("Clean up", subtitle = "Grouped by how sure it is that they're junk", back = true))
+            addView(topBar("Clean up", big = true))
             addView(ScrollView(this@CleanupActivity).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(goButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
-        })
+            addView(goButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(8), dp(16), dp(6)) })
+            addView(tabs.view)
+        }, hideWhenTyping = tabs.view)
     }
 
     override fun onResume() {
@@ -101,7 +103,7 @@ class CleanupActivity : Activity() {
                     startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "sms-cleaner-learning.txt"), EXPORT)
                 })
-                addView(pill("Import", col(R.color.surface), col(R.color.text)) {
+                addView(pill("Import", col(R.color.chip), col(R.color.text)) {
                     @Suppress("DEPRECATION")
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("*/*"), IMPORT)
@@ -172,7 +174,7 @@ class CleanupActivity : Activity() {
         val sub = col(R.color.subtext)
         val first = items.first().first.sender
         val business = first.any { it.isLetter() }
-        val title = if (business) groupKey(first).uppercase() else Brain.name(this, first)
+        val title = if (business) brandName(first) else Brain.name(this, first)
         val ids = items.map { it.first.sender }.distinct()
         val senderIds = (if (business || title != first) ids.take(3).joinToString(", ") + if (ids.size > 3) " +${ids.size - 3}" else "" else null)
         val stats = "${items.size} text${if (items.size == 1) "" else "s"}" +
