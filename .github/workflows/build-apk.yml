@@ -1,8 +1,11 @@
-name: Build debug APK
+name: Build APK
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
+  push: # a merge to main is a release: phones with the app update themselves to it
+    branches: [main]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 jobs:
@@ -60,6 +63,23 @@ jobs:
             --prerelease --target "$SHA" --title "PR #$PR debug build" \
             --notes "Debug APK for PR #$PR at ${SHA:0:7}. Rebuilt on every push to the PR; removed when the PR closes."
           echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/pr-$PR/sms-cleaner-pr-$PR.apk" >> "$GITHUB_STEP_SUMMARY"
+
+      # The app looks at /releases/latest and reads the version from the tag, so keep the v1.0.<run number> and
+      # sms-cleaner.apk names. PR builds share the run numbers but are pre-releases, which "latest" skips.
+      - name: Release v1.0.${{ github.run_number }}
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          TAG: v1.0.${{ github.run_number }}
+        run: |
+          if [ "$SIGNED" != true ]; then
+            echo "::error::Not releasing: without the signing secrets, phones would refuse this update. See signing/README.md."
+            exit 1
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk sms-cleaner.apk
+          gh release create "$TAG" sms-cleaner.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest --title "SMS Cleaner ${TAG#v}" --generate-notes
 
   cleanup:
     if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
